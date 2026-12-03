@@ -57,11 +57,13 @@ With these things combined, you can get your own HE keyboard in about $12 exclud
 
 ## Features
 - Supports both APC and rapid trigger
+- Analog mouse keys: shallow/regular/deep presses use a piecewise press curve (defaults 3% → 8% → 20% → 50% → 100% at 0/20/50/80/100% travel), then a long 800 ms time ramp adds speed for sustained holds. QMK's mousekey max speed is the base. Assign the stock Mouse/Wheel keycodes in Vial (hold Mouse Accel 0 for snipe). The calibration webapp also has a **Mouse Speed & Curve** panel for live tuning of cursor/scroll speed, snipe divisor, report interval, the 5-point press curve, and the time ramp
+- Two Vial builds: `vial` (analog mouse) and `vial_default` (stock QMK mouse keys)
 - Cheap, simple, and working
 - 3 multiplexor on each side, scanning 6 keys per mux
 
 ## Improvements to be done
-- [ ] Support analog mousekey
+- [x] Support analog mousekey
 - [ ] Switch to full duplex / TRRS communication
 - [x] Make SOT-23 pad larger, thus easier to solder
 - [ ] ~~Switch to blackpill mcu for better ADC (not in this repo)~~
