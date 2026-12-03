@@ -36,28 +36,32 @@
 
 #define EECONFIG_KB_DATA_SIZE 231
 
-#define AM_DEADZONE_PCT      0
-#define AM_CURVE_EXPONENT    2 // reserved; press curve is now anchor-based
 #define AM_MAX_SPEED         10
 #define AM_SNIPE_DIVISOR     10
 #define AM_SCROLL_MAX        5
 #define AM_INTERVAL_MS       10
 
 // Multiplicative coefficients, not offsets:
-//   press coefficient = piecewise anchors in he_analog_mousekey.c
-//   time coefficient  = AM_TIME_START_PCT + (AM_TIME_MAX_PCT - AM_TIME_START_PCT) * (t/T)^AM_TIME_EXP
-#define AM_MIN_PRESS_PCT     3
+//   press coefficient = piecewise anchors (depth 0/20/50/80/100% travel)
+//   time coefficient  = START + (MAX - START) * (t/T)^EXP
+// All of these are tunable from the webapp and stored in EEPROM.
+#define AM_PRESS_PCT_0       3   // at 0% travel (shallow floor)
+#define AM_PRESS_PCT_1       8   // at 20% travel
+#define AM_PRESS_PCT_2       20  // at 50% travel
+#define AM_PRESS_PCT_3       50  // at 80% travel
+#define AM_PRESS_PCT_4       100 // at 100% travel
 #define AM_TIME_START_PCT    50
 #define AM_TIME_MAX_PCT      115
 #define AM_TIME_EXP          2
-#define AM_TIME_RAMP_MAX_MS  800
+#define AM_TIME_RAMP_10MS    80  // 800 ms (stored in 10 ms units)
 
-// Stored in an_reserved[0] so an EEPROM written by an older firmware
-// (before the analog fields existed) is migrated to the defaults instead
-// of picking up random bytes as curve/deadzone values.
-#define AM_EEPROM_VERSION            0xA7
+// Stored in an_eeprom_version (same EEPROM offset as the old an_reserved[0])
+// so an EEPROM written by an older firmware is migrated to the defaults
+// instead of picking up random bytes as curve values.
+#define AM_EEPROM_VERSION             0xA8
+#define AM_LEGACY_EEPROM_VERSION_0xA7 0xA7
 #define AM_LEGACY_EEPROM_VERSION_0xA6 0xA6
-#define AM_LEGACY_EEPROM_VERSION     0xA5
+#define AM_LEGACY_EEPROM_VERSION      0xA5
 
 // Build-time switch: 1 = analog mousekey feature, 0 = stock QMK mousekeys.
 #ifndef ANALOG_MOUSEKEY_ENABLE

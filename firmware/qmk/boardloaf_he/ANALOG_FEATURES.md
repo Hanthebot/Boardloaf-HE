@@ -102,8 +102,8 @@ void housekeeping_task_kb(void);
 | ID  | Name (base enum)       | Handlers added by  |
 |-----|------------------------|--------------------|
 | 17  | `id_analog_mouse_enable`| — (reserved)       |
-| 18  | `id_analog_mouse_curve` | analog-mousekey    |
-| 19  | `id_analog_mouse_deadzone`| analog-mousekey  |
+| 18  | `id_analog_mouse_curve` | legacy, not handled |
+| 19  | `id_analog_mouse_deadzone`| legacy, not handled |
 | 20  | `id_analog_mouse_max_speed`| analog-mousekey |
 | 21  | `id_an_snipe_divisor`   | analog-mousekey    |
 | 22  | `id_an_scroll_enable`   | — (reserved)       |
@@ -111,6 +111,8 @@ void housekeeping_task_kb(void);
 | 24  | `id_an_multistage_key`  | multi-stage        |
 | 25  | `id_am_scroll_max`      | analog-mousekey    |
 | 26  | `id_am_interval_ms`     | analog-mousekey    |
+| 27  | `id_am_mouse_config`    | analog-mousekey (aggregate runtime) |
+| 28  | `id_am_mouse_config_save`| analog-mousekey (aggregate + save) |
 
 ---
 
@@ -144,7 +146,7 @@ housekeeping_task_kb()      ──► analog_mousekey_task()
 
 ### Press Curve
 
-`press_coeff_q8()` uses a piecewise anchor table to keep shallow, regular, and deep presses distinct without a large jump between them:
+`press_coeff_q8()` uses a piecewise anchor table to keep shallow, regular, and deep presses distinct without a large jump between them. The X anchors are fixed at 0/20/50/80/100% travel; the Y values default to:
 
 | Depth | Press coefficient |
 |---:|---:|
@@ -154,9 +156,9 @@ housekeeping_task_kb()      ──► analog_mousekey_task()
 | 80% | 50% |
 | 100% | 100% |
 
-Values between anchors are linearly interpolated. This raises shallow presses above the old 2% floor while keeping the regular range slower than the old quadratic curve. The table is in `he_analog_mousekey.c` and is easy to tune.
+Values between anchors are linearly interpolated. This raises shallow presses above the old 2% floor while keeping the regular range slower than the old quadratic curve. All five Y values are stored in EEPROM and can be edited live from the webapp (`an_press_pct0..4`).
 
-There is no deadzone in the analog mouse path. `an_curve_exponent` remains stored for EEPROM compatibility but is currently reserved; the anchor table is the active curve.
+There is no deadzone in the analog mouse path.
 
 ### Speed Mapping
 
@@ -169,12 +171,12 @@ speed   = QMK_base * c_press * c_time * (report_interval / MOUSEKEY_INTERVAL)
 ```
 
 - `QMK_base = QS_mousekey_move_delta * mk_max_speed` (QMK's max per-event unit)
-- `C_start = AM_TIME_START_PCT` (50%)
-- `C_max = AM_TIME_MAX_PCT` (115%)
-- `T = min(mk_time_to_max * mk_interval, AM_TIME_RAMP_MAX_MS)` (800 ms cap)
+- `C_start = an_time_start_pct` (default 50%)
+- `C_max = an_time_max_pct` (default 115%)
+- `T = min(mk_time_to_max * mk_interval, an_time_ramp_10ms * 10)` (default 800 ms; 0 = flat)
 - `t` = time since the key was pressed
 
-`c_press` is a multiplier from the anchor table. `c_time` is also a multiplier: it starts at `C_start` and ramps quadratically to `C_max`.
+`c_press` is a multiplier from the anchor table. `c_time` is also a multiplier: it starts at `C_start` and ramps to `C_max` using `an_time_exp` (default exponent 2). All four time-ramp parameters are editable from the webapp.
 
 Snipe sets `c_time = 1.0` and then divides movement, keeping precision mode slow and predictable.
 
@@ -212,21 +214,28 @@ Because `AM_SNIPE` is not available in Vial's keycode picker, `KC_ACL0` (the sto
 
 **File:** `he_switch_matrix.h` (extended)
 
-New fields in `eeprom_he_config_t`:
+Analog fields in `eeprom_he_config_t` (14 bytes total):
 
-| Field              | Bytes | Default | Range |
-|--------------------|-------|---------|-------|
-| `an_deadzone_pct`  | 1     | 0       | 0–100 (legacy, unused by mousekey) |
-| `an_curve_exponent`| 1     | 2       | 1–5   |
-| `an_max_speed`     | 1     | 10      | 1–127 |
-| `an_snipe_divisor` | 1     | 10      | 1–100 |
-| `an_scroll_max`    | 1     | 5       | 1–127 |
-| `an_interval_ms`   | 1     | 10      | 1–100 |
-| `an_reserved[8]`   | 8     | 0       | —     |
+| Field                 | Bytes | Default | Range |
+|-----------------------|-------|---------|-------|
+| `an_press_pct0`       | 1     | 3       | 0–100 |
+| `an_press_pct1`       | 1     | 8       | 0–100 |
+| `an_max_speed`        | 1     | 10      | 1–127 |
+| `an_snipe_divisor`    | 1     | 10      | 1–100 |
+| `an_scroll_max`       | 1     | 5       | 1–127 |
+| `an_interval_ms`      | 1     | 10      | 1–100 |
+| `an_eeprom_version`   | 1     | 0xA8    | —     |
+| `an_press_pct2`       | 1     | 20      | 0–100 |
+| `an_press_pct3`       | 1     | 50      | 0–100 |
+| `an_press_pct4`       | 1     | 100     | 0–100 |
+| `an_time_start_pct`   | 1     | 50      | 0–200 |
+| `an_time_max_pct`     | 1     | 115     | 0–200 |
+| `an_time_exp`         | 1     | 2       | 1–4   |
+| `an_time_ramp_10ms`   | 1     | 80      | 0–255 (0 = flat) |
 
-Total EEPROM: 231 bytes (was 217).
+Total EEPROM: **231 bytes** (unchanged from the previous analog layout). The analog block stays exactly 14 bytes at the same offset, so per-key HE calibration, bottoming readings, and Vial keymaps are not invalidated when upgrading.
 
-`an_reserved[0]` stores `AM_EEPROM_VERSION`. On boot, if the byte does not match, the analog fields are migrated and written back. This keeps boards flashed over an older EEPROM from interpreting leftover bytes as curve/deadzone values.
+`an_eeprom_version` keeps the same EEPROM offset as the old `an_reserved[0]`. On boot, if the byte does not match, the curve/time fields are initialized and the version is written back. Speed values are preserved when migrating from `0xA5`/`0xA6`/`0xA7`.
 
 **Version bump rule**
 
@@ -236,15 +245,31 @@ Bump `AM_EEPROM_VERSION` only when the **meaning or scale** of a stored field ch
 - replace a field only when it still equals the old default,
 - bump the version afterward so the migration runs once.
 
-The current migration does exactly that: `0xA6 → 0xA7` updates `an_curve_exponent` only if it was `1` (old default), and `0xA5 → 0xA7` updates `an_deadzone_pct` only if it was `10` and `an_curve_exponent` only if it was `2` (old defaults). `an_curve_exponent` is now reserved, so this migration only keeps the stored value tidy. All other analog settings are preserved. Per-key HE calibration and Vial keymaps are not touched.
+The current migration is `0xA7 → 0xA8`: the previously unused `an_deadzone_pct`/`an_curve_exponent` bytes and the 8 reserved bytes are reused for the user-tunable press curve and time ramp. Per-key calibration is untouched. Runtime counterparts in `he_config_t` are loaded from EEPROM in `keyboard_post_init_kb()` and updated live via VIA.
 
-Runtime counterparts in `he_config_t` are loaded from EEPROM in `keyboard_post_init_kb()` and updated live via VIA (saved to EEPROM on set).
+### VIA / Webapp Configuration
 
-### VIA / Webapp Configuration (optional)
+All analog mouse parameters are available through VIA raw HID:
 
-Six parameters are accessible via VIA raw HID: curve (reserved), deadzone (reserved/ignored), max speed, snipe divisor (IDs 18–21), scroll max (ID 25), and interval (ID 26). Each is a single byte — get/set with immediate effect on runtime config, saved to EEPROM on set. Max speed and scroll max are relative multipliers: `10` and `5` respectively mean 1× QMK's `mk_max_speed` / `mk_wheel_max_speed`.
+| ID | Name | Payload |
+|----|------|---------|
+| 20 | `id_analog_mouse_max_speed` | 1 byte (legacy single-field) |
+| 21 | `id_an_snipe_divisor` | 1 byte (legacy single-field) |
+| 25 | `id_am_scroll_max` | 1 byte (legacy single-field) |
+| 26 | `id_am_interval_ms` | 1 byte (legacy single-field) |
+| 27 | `id_am_mouse_config` | 13-byte aggregate get/set (runtime only) |
+| 28 | `id_am_mouse_config_save` | 13-byte aggregate set + EEPROM persist |
 
-**No webapp configuration is required.** The firmware ships with usable defaults, and the runtime values are sanitised on read, so an old/incompatible EEPROM or a bogus VIA write cannot disable movement. A webapp UI for these parameters is optional; the existing calibration webapp can be extended later if desired.
+The 13-byte aggregate payload is:
+
+```text
+[p0, p1, p2, p3, p4, t_start, t_max, t_exp, ramp_10ms,
+ max_speed, scroll_max, snipe_divisor, interval_ms]
+```
+
+IDs 18 (`id_analog_mouse_curve`) and 19 (`id_analog_mouse_deadzone`) are legacy and no longer handled. Max speed and scroll max are relative multipliers: `10` and `5` respectively mean 1× QMK's `mk_max_speed` / `mk_wheel_max_speed`.
+
+The calibration webapp (`webapp/index.html`) has a **Mouse Speed & Curve** panel. It fetches ID 27 on connect, sends ID 27 while dragging (live runtime update), sends ID 28 when a slider is released or **Save Mouse to EEPROM** is pressed, and includes a **Reset Mouse Defaults** button. Two canvases preview the press curve and the time ramp. The firmware still ships with usable defaults, so the panel is optional.
 
 ### Build Variants
 
@@ -415,7 +440,10 @@ Use this to confirm implementation quality across all branches:
 - [ ] Scroll reported via `v`/`h` axes independently
 - [ ] Left-master and right-master local keys both use the correct depth row offset
 - [ ] Remote half keys fall through to QMK native mousekeys, not fake full-press analog
-- [ ] VIA set/get round-trips correctly for all 6 parameters
+- [ ] VIA set/get round-trips all 13 aggregate parameters (ID 27)
+- [ ] ID 28 applies and persists the aggregate config to EEPROM
+- [ ] Webapp Mouse panel fetches on connect, applies live, saves on release
+- [ ] EEPROM datablock stays 231 bytes; per-key calibration survives migration
 - [ ] EEPROM init + load handles new fields without data corruption
 - [ ] No regressions in APC/Rapid Trigger key press detection
 

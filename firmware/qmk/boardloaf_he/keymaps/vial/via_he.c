@@ -13,7 +13,10 @@
  * You should have received a copy of the GNU General Public License
  * along with this program.  If not, see <http://www.gnu.org/licenses/>.
  */
+#include <string.h>
+
 #include "he_switch_matrix.h"
+#include "he_analog_mousekey.h"
 #include "analog_common.h"
 #include "action.h"
 #include "print.h"
@@ -40,15 +43,17 @@ enum via_enums {
     id_get_key_calib = 15,
     id_bottom_deadzone = 16,
     id_analog_mouse_enable = 17,
-    id_analog_mouse_curve = 18,
-    id_analog_mouse_deadzone = 19,
+    id_analog_mouse_curve = 18, // legacy single-byte curve field (unused)
+    id_analog_mouse_deadzone = 19, // legacy single-byte deadzone field (unused)
     id_analog_mouse_max_speed = 20,
     id_an_snipe_divisor = 21,
     id_an_scroll_enable = 22,
     id_an_repeat_enable = 23,
     id_an_multistage_key = 24,
     id_am_scroll_max = 25,
-    id_am_interval_ms = 26
+    id_am_interval_ms = 26,
+    id_am_mouse_config = 27,      // aggregate 13-byte get/set (runtime only)
+    id_am_mouse_config_save = 28  // aggregate 13-byte set + EEPROM persist
     // clang-format on
 };
 
@@ -272,18 +277,18 @@ void via_config_set_value(uint8_t *data) {
             he_apply_key_to_all(row, col);
             break;
         }
-        case id_analog_mouse_curve: {
-            he_config.an_curve_exponent = value_data[0];
-            eeprom_he_config.an_curve_exponent = value_data[0];
-            eeconfig_update_kb_datablock_field(eeprom_he_config, an_curve_exponent);
-            uprintf("am_curve=%d\n", value_data[0]);
+        case id_am_mouse_config: {
+            uint8_t cfg[AM_CONFIG_LEN];
+            memcpy(cfg, value_data, AM_CONFIG_LEN);
+            analog_mousekey_set_config(cfg);
+            uprintf("am_config updated (runtime)\n");
             break;
         }
-        case id_analog_mouse_deadzone: {
-            he_config.an_deadzone_pct = value_data[0];
-            eeprom_he_config.an_deadzone_pct = value_data[0];
-            eeconfig_update_kb_datablock_field(eeprom_he_config, an_deadzone_pct);
-            uprintf("am_deadzone=%d\n", value_data[0]);
+        case id_am_mouse_config_save: {
+            uint8_t cfg[AM_CONFIG_LEN];
+            memcpy(cfg, value_data, AM_CONFIG_LEN);
+            analog_mousekey_set_config(cfg);
+            analog_mousekey_save_config();
             break;
         }
         case id_analog_mouse_max_speed: {
@@ -424,12 +429,12 @@ void via_config_get_value(uint8_t *data) {
             value_data[5] = bottom >> 8;
             break;
         }
-        case id_analog_mouse_curve:
-            value_data[0] = he_config.an_curve_exponent;
+        case id_am_mouse_config: {
+            uint8_t cfg[AM_CONFIG_LEN];
+            analog_mousekey_get_config(cfg);
+            memcpy(value_data, cfg, AM_CONFIG_LEN);
             break;
-        case id_analog_mouse_deadzone:
-            value_data[0] = he_config.an_deadzone_pct;
-            break;
+        }
         case id_analog_mouse_max_speed:
             value_data[0] = he_config.an_max_speed;
             break;

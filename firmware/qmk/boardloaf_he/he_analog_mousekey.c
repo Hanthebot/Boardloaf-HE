@@ -7,6 +7,7 @@
 #include "timer.h"
 #include "action.h"
 #include "mousekey.h"
+#include "print.h"
 #include "qmk_settings.h"
 
 uint8_t analog_key_row[10] = {0};
@@ -31,6 +32,83 @@ static bool analog_force_update = false;
 #define am_snipe_div()    ((he_config.an_snipe_divisor >= 1 && he_config.an_snipe_divisor <= 100) ? he_config.an_snipe_divisor : AM_SNIPE_DIVISOR)
 #define am_scroll_max()   ((he_config.an_scroll_max >= 1 && he_config.an_scroll_max <= 127) ? he_config.an_scroll_max : AM_SCROLL_MAX)
 #define am_interval()     ((he_config.an_interval_ms >= 1 && he_config.an_interval_ms <= 100) ? he_config.an_interval_ms : AM_INTERVAL_MS)
+#define am_time_start()   ((he_config.an_time_start_pct <= 200) ? he_config.an_time_start_pct : AM_TIME_START_PCT)
+#define am_time_max()     ((he_config.an_time_max_pct <= 200) ? he_config.an_time_max_pct : AM_TIME_MAX_PCT)
+#define am_time_exp()     ((he_config.an_time_exp >= 1 && he_config.an_time_exp <= 4) ? he_config.an_time_exp : AM_TIME_EXP)
+#define am_time_ramp()    (he_config.an_time_ramp_10ms) // 10 ms units; 0 = flat
+
+static uint8_t am_press_pct(uint8_t anchor) {
+    static const uint8_t defaults[5] = {AM_PRESS_PCT_0, AM_PRESS_PCT_1, AM_PRESS_PCT_2, AM_PRESS_PCT_3, AM_PRESS_PCT_4};
+    if (anchor > 4) return 100;
+    uint8_t v = he_config.an_press_pct[anchor];
+    return v <= 100 ? v : defaults[anchor];
+}
+
+// === VIA / webapp configuration helpers ===
+// Payload layout used by via_he.c (13 bytes):
+//   0..4  press-curve percentage at 0/20/50/80/100% travel
+//   5     time-ramp start coefficient %
+//   6     time-ramp end coefficient %
+//   7     time-ramp exponent (1..4)
+//   8     time-ramp length in 10 ms units (0..255)
+//   9     cursor max speed (1..127, 10 = 1x QMK)
+//   10    scroll max speed (1..127, 5 = 1x QMK)
+//   11    snipe divisor (1..100)
+//   12    report interval in ms (1..100)
+static uint8_t am_clamp(uint8_t v, uint8_t lo, uint8_t hi) {
+    return v < lo ? lo : (v > hi ? hi : v);
+}
+
+void analog_mousekey_set_config(const uint8_t *d) {
+    he_config.an_press_pct[0]  = am_clamp(d[0], 0, 100);
+    he_config.an_press_pct[1]  = am_clamp(d[1], 0, 100);
+    he_config.an_press_pct[2]  = am_clamp(d[2], 0, 100);
+    he_config.an_press_pct[3]  = am_clamp(d[3], 0, 100);
+    he_config.an_press_pct[4]  = am_clamp(d[4], 0, 100);
+    he_config.an_time_start_pct = am_clamp(d[5], 0, 200);
+    he_config.an_time_max_pct   = am_clamp(d[6], 0, 200);
+    he_config.an_time_exp       = am_clamp(d[7], 1, 4);
+    he_config.an_time_ramp_10ms = d[8];
+    he_config.an_max_speed      = am_clamp(d[9], 1, 127);
+    he_config.an_scroll_max     = am_clamp(d[10], 1, 127);
+    he_config.an_snipe_divisor  = am_clamp(d[11], 1, 100);
+    he_config.an_interval_ms    = am_clamp(d[12], 1, 100);
+}
+
+void analog_mousekey_get_config(uint8_t *d) {
+    d[0]  = am_press_pct(0);
+    d[1]  = am_press_pct(1);
+    d[2]  = am_press_pct(2);
+    d[3]  = am_press_pct(3);
+    d[4]  = am_press_pct(4);
+    d[5]  = am_time_start();
+    d[6]  = am_time_max();
+    d[7]  = am_time_exp();
+    d[8]  = am_time_ramp();
+    d[9]  = am_max_speed();
+    d[10] = am_scroll_max();
+    d[11] = am_snipe_div();
+    d[12] = am_interval();
+}
+
+void analog_mousekey_save_config(void) {
+    eeprom_he_config.an_press_pct0      = he_config.an_press_pct[0];
+    eeprom_he_config.an_press_pct1      = he_config.an_press_pct[1];
+    eeprom_he_config.an_press_pct2      = he_config.an_press_pct[2];
+    eeprom_he_config.an_press_pct3      = he_config.an_press_pct[3];
+    eeprom_he_config.an_press_pct4      = he_config.an_press_pct[4];
+    eeprom_he_config.an_time_start_pct  = he_config.an_time_start_pct;
+    eeprom_he_config.an_time_max_pct    = he_config.an_time_max_pct;
+    eeprom_he_config.an_time_exp        = he_config.an_time_exp;
+    eeprom_he_config.an_time_ramp_10ms  = he_config.an_time_ramp_10ms;
+    eeprom_he_config.an_max_speed       = he_config.an_max_speed;
+    eeprom_he_config.an_scroll_max      = he_config.an_scroll_max;
+    eeprom_he_config.an_snipe_divisor   = he_config.an_snipe_divisor;
+    eeprom_he_config.an_interval_ms     = he_config.an_interval_ms;
+    eeprom_he_config.an_eeprom_version  = AM_EEPROM_VERSION;
+    eeconfig_update_kb_datablock(&eeprom_he_config, 0, EECONFIG_KB_DATA_SIZE);
+    uprintf("Mouse config saved\n");
+}
 
 // Map both the stock QMK mouse keycodes and the optional AM_* custom
 // keycodes onto the same internal slots.  The stock keycodes are the
@@ -111,33 +189,33 @@ bool analog_mousekey_process_record(uint16_t keycode, keyrecord_t *record) {
 }
 
 // Piecewise press curve: depth (0..1000) -> % of QMK base speed.
-// Separate shallow / regular / deep anchors make shallow presses visible
-// without making the regular range jump too quickly.
-typedef struct {
-    uint16_t depth;
-    uint8_t  pct;
-} press_anchor_t;
-
-static const press_anchor_t press_curve[] = {
-    {0, AM_MIN_PRESS_PCT},
-    {200, 8},
-    {500, 20},
-    {800, 50},
-    {1000, 100},
-};
+// The X anchors are fixed at 0/20/50/80/100% travel; the Y values are
+// user-tunable and stored in EEPROM.  Interpolation is linear between
+// anchors, so shallow presses can stay visible without making the regular
+// range jump too quickly.
+static const uint16_t press_depth[5] = {0, 200, 500, 800, 1000};
 
 static uint32_t press_coeff_q8(uint16_t depth) {
     uint16_t n = depth > 1000 ? 1000 : depth;
+    int32_t  pct;
 
-    for (uint8_t i = 0; i < ARRAY_SIZE(press_curve) - 1; i++) {
-        const press_anchor_t *a = &press_curve[i];
-        const press_anchor_t *b = &press_curve[i + 1];
-        if (n <= b->depth) {
-            uint32_t pct = a->pct + (uint32_t)(n - a->depth) * (b->pct - a->pct) / (b->depth - a->depth);
-            return pct * 256 / 100;
+    if (n >= press_depth[4]) {
+        pct = am_press_pct(4);
+    } else {
+        pct = am_press_pct(4);
+        for (uint8_t i = 0; i < 4; i++) {
+            if (n <= press_depth[i + 1]) {
+                int32_t a = am_press_pct(i);
+                int32_t b = am_press_pct(i + 1);
+                pct = a + (int32_t)(n - press_depth[i]) * (b - a) / (int32_t)(press_depth[i + 1] - press_depth[i]);
+                break;
+            }
         }
     }
-    return 256;
+
+    if (pct < 0) pct = 0;
+    if (pct > 100) pct = 100;
+    return (uint32_t)pct * 256 / 100;
 }
 
 static uint16_t get_key_depth(uint8_t row, uint8_t col) {
@@ -157,23 +235,25 @@ static uint16_t get_key_depth(uint8_t row, uint8_t col) {
     return he_depth[row - HE_MATRIX_ROWS][col];
 }
 
-// Time coefficient in Q8.8: starts at AM_TIME_START_PCT and ramps to
-// AM_TIME_MAX_PCT with a power curve over the QMK-derived window.
+// Time coefficient in Q8.8: starts at an_time_start_pct and ramps to
+// an_time_max_pct with a power curve over the QMK-derived or user-tuned
+// window.  Signed math allows a decelerating ramp (max < start) too.
 static uint32_t time_coeff_q8(uint32_t hold_ms, bool snipe_active, uint32_t ramp_ms) {
-    uint32_t start = AM_TIME_START_PCT * 256 / 100;
-    uint32_t max   = AM_TIME_MAX_PCT * 256 / 100;
+    int32_t start = (int32_t)am_time_start() * 256 / 100;
+    int32_t max   = (int32_t)am_time_max() * 256 / 100;
 
     if (snipe_active) return 256;
-    if (ramp_ms == 0) return start;
+    if (ramp_ms == 0) return (uint32_t)start;
 
     uint32_t x = hold_ms > ramp_ms ? ramp_ms : hold_ms;
     uint32_t t = x * 256 / ramp_ms;
     uint32_t p = t;
-    for (uint8_t i = 1; i < AM_TIME_EXP; i++) {
+    for (uint8_t i = 1; i < am_time_exp(); i++) {
         p = p * t / 256;
     }
 
-    return start + (max - start) * p / 256;
+    int32_t v = start + (max - start) * (int32_t)p / 256;
+    return (v < 0) ? 0 : (uint32_t)v;
 }
 
 void analog_mousekey_task(void) {
@@ -189,10 +269,17 @@ void analog_mousekey_task(void) {
     if (cursor_base == 0) cursor_base = 1;
     if (scroll_base == 0) scroll_base = 1;
 
+    uint32_t ramp_cap    = (uint32_t)am_time_ramp() * 10; // 10 ms units -> ms
     uint32_t cursor_ramp = (uint32_t)mk_time_to_max * (mk_interval ? mk_interval : 1);
     uint32_t scroll_ramp = (uint32_t)mk_wheel_time_to_max * (mk_wheel_interval ? mk_wheel_interval : 1);
-    if (cursor_ramp > AM_TIME_RAMP_MAX_MS) cursor_ramp = AM_TIME_RAMP_MAX_MS;
-    if (scroll_ramp > AM_TIME_RAMP_MAX_MS) scroll_ramp = AM_TIME_RAMP_MAX_MS;
+    if (ramp_cap == 0) {
+        // User set the ramp length to zero: hold the start coefficient flat.
+        cursor_ramp = 0;
+        scroll_ramp = 0;
+    } else {
+        if (cursor_ramp > ramp_cap) cursor_ramp = ramp_cap;
+        if (scroll_ramp > ramp_cap) scroll_ramp = ramp_cap;
+    }
 
     static uint16_t last_mouse_time = 0;
     if (!analog_force_update && timer_elapsed(last_mouse_time) < interval) return;

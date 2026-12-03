@@ -41,14 +41,20 @@ void eeconfig_init_kb(void) {
             eeprom_he_config.per_key_bottom_deadzone[row][col]            = DEFAULT_BOTTOM_DEADZONE;
         }
     }
-    eeprom_he_config.an_deadzone_pct    = AM_DEADZONE_PCT;
-    eeprom_he_config.an_curve_exponent  = AM_CURVE_EXPONENT;
+    eeprom_he_config.an_press_pct0      = AM_PRESS_PCT_0;
+    eeprom_he_config.an_press_pct1      = AM_PRESS_PCT_1;
+    eeprom_he_config.an_press_pct2      = AM_PRESS_PCT_2;
+    eeprom_he_config.an_press_pct3      = AM_PRESS_PCT_3;
+    eeprom_he_config.an_press_pct4      = AM_PRESS_PCT_4;
     eeprom_he_config.an_max_speed       = AM_MAX_SPEED;
     eeprom_he_config.an_snipe_divisor   = AM_SNIPE_DIVISOR;
     eeprom_he_config.an_scroll_max      = AM_SCROLL_MAX;
     eeprom_he_config.an_interval_ms     = AM_INTERVAL_MS;
-    for (uint8_t i = 0; i < 8; i++) eeprom_he_config.an_reserved[i] = 0;
-    eeprom_he_config.an_reserved[0] = AM_EEPROM_VERSION;
+    eeprom_he_config.an_time_start_pct  = AM_TIME_START_PCT;
+    eeprom_he_config.an_time_max_pct    = AM_TIME_MAX_PCT;
+    eeprom_he_config.an_time_exp        = AM_TIME_EXP;
+    eeprom_he_config.an_time_ramp_10ms  = AM_TIME_RAMP_10MS;
+    eeprom_he_config.an_eeprom_version  = AM_EEPROM_VERSION;
     eeconfig_update_kb_datablock(&eeprom_he_config, 0, EECONFIG_KB_DATA_SIZE);
     eeconfig_init_user();
 }
@@ -75,35 +81,33 @@ void keyboard_post_init_kb(void) {
 
     // Migrate analog EEPROM fields.  Keep custom values when possible.
     // Version rule: only bump AM_EEPROM_VERSION when stored field semantics
-    // change.  For default-only changes, preserve user values and replace
-    // only values that still equal the old default.
-    if (eeprom_he_config.an_reserved[0] != AM_EEPROM_VERSION) {
-        uint8_t ver = eeprom_he_config.an_reserved[0];
-        if (ver == AM_LEGACY_EEPROM_VERSION_0xA6) {
-            // 0xA6 -> 0xA7: default curve 1 -> 2. Keep custom values.
-            if (eeprom_he_config.an_curve_exponent == 1) {
-                eeprom_he_config.an_curve_exponent = AM_CURVE_EXPONENT;
-            }
-        } else if (ver == AM_LEGACY_EEPROM_VERSION) {
-            // 0xA5 -> 0xA7: deadzone default 10 -> 0, curve default 2 -> 2.
-            if (eeprom_he_config.an_deadzone_pct == 10) {
-                eeprom_he_config.an_deadzone_pct = AM_DEADZONE_PCT;
-            }
-            if (eeprom_he_config.an_curve_exponent == 2) {
-                eeprom_he_config.an_curve_exponent = AM_CURVE_EXPONENT;
-            }
-        } else {
-            // Older/blank EEPROM: initialize all analog fields.
-            eeprom_he_config.an_deadzone_pct   = AM_DEADZONE_PCT;
-            eeprom_he_config.an_curve_exponent = AM_CURVE_EXPONENT;
+    // change.  The analog block keeps its old total size and position, so
+    // per-key calibration is never touched by this migration.
+    if (eeprom_he_config.an_eeprom_version != AM_EEPROM_VERSION) {
+        uint8_t ver = eeprom_he_config.an_eeprom_version;
+
+        // Curve/time parameters are new (or reused from the old, unused
+        // deadzone/curve bytes), so always start them from defaults.
+        eeprom_he_config.an_press_pct0     = AM_PRESS_PCT_0;
+        eeprom_he_config.an_press_pct1     = AM_PRESS_PCT_1;
+        eeprom_he_config.an_press_pct2     = AM_PRESS_PCT_2;
+        eeprom_he_config.an_press_pct3     = AM_PRESS_PCT_3;
+        eeprom_he_config.an_press_pct4     = AM_PRESS_PCT_4;
+        eeprom_he_config.an_time_start_pct = AM_TIME_START_PCT;
+        eeprom_he_config.an_time_max_pct   = AM_TIME_MAX_PCT;
+        eeprom_he_config.an_time_exp       = AM_TIME_EXP;
+        eeprom_he_config.an_time_ramp_10ms = AM_TIME_RAMP_10MS;
+
+        // Speed fields existed since 0xA5.  Preserve user values from those
+        // layouts; a blank/unknown EEPROM gets the defaults.
+        if (ver != AM_LEGACY_EEPROM_VERSION_0xA7 && ver != AM_LEGACY_EEPROM_VERSION_0xA6 && ver != AM_LEGACY_EEPROM_VERSION) {
             eeprom_he_config.an_max_speed      = AM_MAX_SPEED;
             eeprom_he_config.an_snipe_divisor  = AM_SNIPE_DIVISOR;
             eeprom_he_config.an_scroll_max     = AM_SCROLL_MAX;
             eeprom_he_config.an_interval_ms    = AM_INTERVAL_MS;
         }
-        for (uint8_t i = 0; i < 8; i++) eeprom_he_config.an_reserved[i] = 0;
-        eeprom_he_config.an_reserved[0] = AM_EEPROM_VERSION;
-        am_config_migrated              = true;
+        eeprom_he_config.an_eeprom_version = AM_EEPROM_VERSION;
+        am_config_migrated                 = true;
     }
 
     he_config.actuation_mode = eeprom_he_config.actuation_mode;
@@ -133,12 +137,19 @@ void keyboard_post_init_kb(void) {
             he_config.rescaled_bottom_deadzone[row][col]                = rescale(he_config.per_key_bottom_deadzone[row][col], 0, 1023, he_config.noise_ceiling[row][col], he_config.bottoming_reading[row][col]);
         }
     }
-    he_config.an_deadzone_pct   = eeprom_he_config.an_deadzone_pct;
-    he_config.an_curve_exponent = eeprom_he_config.an_curve_exponent;
-    he_config.an_max_speed      = eeprom_he_config.an_max_speed;
-    he_config.an_snipe_divisor  = eeprom_he_config.an_snipe_divisor;
-    he_config.an_scroll_max     = eeprom_he_config.an_scroll_max;
-    he_config.an_interval_ms    = eeprom_he_config.an_interval_ms;
+    he_config.an_press_pct[0]  = eeprom_he_config.an_press_pct0;
+    he_config.an_press_pct[1]  = eeprom_he_config.an_press_pct1;
+    he_config.an_press_pct[2]  = eeprom_he_config.an_press_pct2;
+    he_config.an_press_pct[3]  = eeprom_he_config.an_press_pct3;
+    he_config.an_press_pct[4]  = eeprom_he_config.an_press_pct4;
+    he_config.an_max_speed     = eeprom_he_config.an_max_speed;
+    he_config.an_snipe_divisor = eeprom_he_config.an_snipe_divisor;
+    he_config.an_scroll_max    = eeprom_he_config.an_scroll_max;
+    he_config.an_interval_ms   = eeprom_he_config.an_interval_ms;
+    he_config.an_time_start_pct = eeprom_he_config.an_time_start_pct;
+    he_config.an_time_max_pct   = eeprom_he_config.an_time_max_pct;
+    he_config.an_time_exp       = eeprom_he_config.an_time_exp;
+    he_config.an_time_ramp_10ms = eeprom_he_config.an_time_ramp_10ms;
 
     if (am_config_migrated) {
         eeconfig_update_kb_datablock(&eeprom_he_config, 0, EECONFIG_KB_DATA_SIZE);

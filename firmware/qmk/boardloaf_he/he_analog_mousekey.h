@@ -18,5 +18,12 @@
 extern uint8_t analog_key_row[10];
 extern uint8_t analog_key_col[10];
 
+// VIA / webapp aggregate config: 13 bytes, see he_analog_mousekey.c.
+#define AM_CONFIG_LEN 13
+
+void analog_mousekey_set_config(const uint8_t *data);
+void analog_mousekey_get_config(uint8_t *data);
+void analog_mousekey_save_config(void);
+
 bool analog_mousekey_process_record(uint16_t keycode, keyrecord_t *record);
 void analog_mousekey_task(void);
