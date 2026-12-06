@@ -36,7 +36,6 @@
             "pin": "GP15"
         },
         "serial": {
-            "enabled": true,
             "driver": "vendor"
         },
         "transport": {

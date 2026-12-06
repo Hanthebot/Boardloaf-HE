@@ -61,12 +61,16 @@ With these things combined, you can get your own HE keyboard in about $12 exclud
 
 ## Features
 - Supports both APC and rapid trigger
+- Analog mouse keys: shallow/regular/deep presses use a piecewise press curve. QMK's mousekey max speed is the base.
+  - Mouse curve can be customized by web configurator
+  - Currently only supported by master half (connected to PC). Peripherals will fall back to QMK default
+- Two Vial builds: `vial` (analog mouse) and `vial_default` (stock QMK mouse keys)
 - Cheap, simple, and working
 - 3 multiplexor on each side, scanning 6 keys per mux
 
 ## Improvements to be done
-- [ ] Support analog mousekey
-- [x] Switch to full duplex / TRRS communication
+- [x] Support analog mousekey
+- [x] Switch to full duplex / TRRS communication (done on rev2)
 - [x] Make SOT-23 pad larger, thus easier to solder
 - [ ] ~~Switch to blackpill mcu for better ADC (not in this repo)~~
 
